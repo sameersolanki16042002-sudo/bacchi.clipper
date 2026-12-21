@@ -235,7 +235,9 @@ def process(folder, url, length, count, ratio, captions):
         if url:
             detail = str(exc).lower()
             message = "Bacchi could not read this YouTube video. Try the timestamped transcript below."
-            if "tunnel connection failed: 403" in detail:
+            if "network is unreachable" in detail:
+                message = "This server cannot reach YouTube. Link-to-MP4 export is offline. Upload a file for MP4 clips or paste a transcript for timestamps."
+            elif "tunnel connection failed: 403" in detail:
                 message = "This server’s network blocked YouTube (HTTP 403). Retrying here won’t help. Use the transcript below for timestamp links or upload a file for MP4 export."
             elif "timed out" in detail or "timeout" in detail:
                 message = "The server timed out connecting to YouTube. Use the transcript below to find highlights."
@@ -339,6 +341,27 @@ def moments():
             if segment
         ]
     }
+
+
+@app.get("/youtube-status")
+def youtube_status():
+    from urllib.request import Request, urlopen
+    from urllib.error import HTTPError
+
+    try:
+        with urlopen(Request("https://www.youtube.com/", method="HEAD"), timeout=4):
+            return {"offline": False}
+    except HTTPError:
+        # A response to HEAD doesn't establish whether extraction will work.
+        return {"offline": False}
+    except OSError as exc:
+        detail = str(exc).lower()
+        return {
+            "offline": any(
+                x in detail
+                for x in ("network is unreachable", "tunnel connection failed: 403")
+            )
+        }
 
 
 @app.post("/jobs")

@@ -389,6 +389,10 @@
           ><span>Browse files</span></label
         >
         <div id="linkbox" hidden>
+          <p id="reach" hidden style="margin: 0 0 16px; color: #963348">
+            This server cannot reach YouTube. Upload a file to export MP4 clips,
+            or enter the link and use the transcript below for timestamps only.
+          </p>
           <label for="url">YouTube video URL</label
           ><input
             type="url"
@@ -530,6 +534,7 @@
     }
     ctx.fillRect(430, 23, 338, 3);
     ctx.fillRect(430, 304, 338, 3);
+    let offline = false;
     function mode(link) {
       fallback.hidden = !link;
       drop.hidden = file.disabled = link;
@@ -537,6 +542,11 @@
       youtube.classList.toggle("active", link);
       upload.classList.toggle("active", !link);
       notice.textContent = "";
+      go.disabled = link && offline;
+      action.textContent = go.disabled
+        ? "YouTube import offline"
+        : "Generate clips";
+      if (go.disabled) fallback.open = true;
     }
     findTimes.onclick = async () => {
       let data = new FormData(editor);
@@ -569,6 +579,16 @@
       }
     };
     mode(true);
+    fetch("/youtube-status", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.offline) {
+          offline = true;
+          reach.hidden = false;
+          if (!url.disabled && !go.disabled) mode(true);
+        }
+      })
+      .catch(() => {});
     upload.onclick = () => mode(false);
     youtube.onclick = () => mode(true);
     drop.onkeydown = (e) => {
