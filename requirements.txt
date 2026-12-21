@@ -1,4 +1,5 @@
 Flask
 numpy
-yt-dlp
+yt-dlp[default]
 vosk
+gunicorn

@@ -1,10 +1,23 @@
 # Bacchi Clipper
 
-Find highlights in long videos, add English captions and download MP4 clips. The web interface runs on your machine. Local Vosk speech recognition supplies word timestamps. A heuristic ranks openings, speech density, volume changes and word boundaries. Review the results for meaning, transcription errors and framing. The ranking cannot predict views.
+Find highlights in long videos, add English captions and download MP4 clips. Paste a YouTube link or upload a video. Processing runs on the server. For authorized public YouTube videos up to two hours, Bacchi requests English captions first and falls back to audio-only transcription using Vosk. FFmpeg seeks to ranked segments using direct media streams. Network transfer depends on seek support and keyframe placement. YouTube restrictions, missing streams or network blocks can prevent processing.
+
+The ranking uses opening phrases, speech density and word boundaries, plus volume changes when processing audio. Caption timing from transcripts is approximate. Check captions and framing before sharing. No view count is guaranteed.
+
+## Password-protected online deployment
+
+Build a Linux container with Docker. Set BACCHI_PASSWORD to a unique strong secret via your host's secret manager. The container refuses to start without it.
+
+```sh
+docker build -t bacchi-clipper .
+docker run --rm -p 127.0.0.1:3000:3000 -e BACCHI_PASSWORD bacchi-clipper
+```
+
+Route HTTPS through a reverse proxy to port 3000. Set upload limits and timeouts appropriate to your host. Sign in as **bacchi**. Use a single always-on instance with outbound HTTPS, CPU and temporary disk for video rendering. Do not expose the development server. The container uses one Gunicorn worker with a four-job limit and serial rendering. Keep this shared workspace restricted to trusted users. It has no per-user isolation or billing.
 
 ## Run locally
 
-Use Python 3.12 on Linux with FFmpeg and ffprobe on PATH. FFmpeg needs libx264, AAC and libass. Install curl and unzip for model setup.
+Use Python 3.12 on Linux with Node 22+ for YouTube extraction, FFmpeg and ffprobe on PATH. FFmpeg needs libx264, AAC and libass. Install curl and unzip for model setup.
 
 ```sh
 python3 -m venv .venv
@@ -17,10 +30,10 @@ python -m unittest
 python app.py
 ```
 
-Open http://127.0.0.1:8000 and keep the tab open during processing. Choose a file up to 1 GB and two hours or paste an authorized public YouTube link. Import depends on network access and yt-dlp finding a combined audio/video stream. Some sources require an updated yt-dlp or a JavaScript runtime. Upload the original if import fails.
+Open http://127.0.0.1:8000. Local development has no password by default. Use the Docker setup for hosting.
 
-## Privacy and scope
+## Storage
 
-This is a single-user development server. Keep it local. Public hosting requires authentication, isolation of media processing, quotas and retention controls. Job status lives in memory. Input files are removed after processing. Exports remain under media/ until manually deleted. Recent clip links live in browser local storage. Anyone with server access and a clip URL can read that clip.
+You can return in the same browser while processing continues. Jobs live in server memory and do not survive a server restart. Source files are removed after processing. The server checks every 15 minutes for job folders older than 24 hours. Exports can disappear earlier on ephemeral hosts. Recent links are stored in the browser. Download clips you want to keep.
 
 The [Vosk English model](https://alphacephei.com/vosk/models) is downloaded separately under Apache 2.0. No weights, user videos or credentials ship in this repository.

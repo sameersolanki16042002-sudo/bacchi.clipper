@@ -206,7 +206,7 @@
       min-width: 0;
     }
     select,
-    input[type="url"] {
+    input[type="url" required] {
       width: 100%;
       border: 1px solid #dedde8;
       border-radius: 9px;
@@ -392,14 +392,16 @@
           <label for="url">YouTube video URL</label
           ><input
             type="url"
+            required
             id="url"
             name="url"
             placeholder="https://www.youtube.com/watch?v=…"
             disabled
           />
           <p>
-            Use a public video you own or have permission to download. Some
-            videos require a file upload.
+            Paste an authorized public link up to 2 hours long. Bacchi scans
+            English captions or audio first, then requests the selected video
+            segments.
           </p>
         </div>
       </article>
@@ -456,6 +458,10 @@
     <p role="status" id="notice"></p>
     <footer>
       <h2>Recent clips</h2>
+      <p>
+        Available for 24 hours. You can return to this browser while processing
+        continues.
+      </p>
       <div id="results"><p>Your generated clips will appear here.</p></div>
     </footer>
     <dialog id="help">
@@ -507,6 +513,7 @@
       upload.classList.toggle("active", !link);
       notice.textContent = "";
     }
+    mode(true);
     upload.onclick = () => mode(false);
     youtube.onclick = () => mode(true);
     drop.onkeydown = (e) => {
@@ -538,7 +545,9 @@
         results.append(card);
       }
     }
-    let recent = JSON.parse(localStorage.getItem("bacchi") || "[]");
+    let recent = JSON.parse(localStorage.getItem("bacchi") || "[]").filter(
+      (c) => Date.now() - c.saved < 86400000,
+    );
     render(recent);
     editor.onsubmit = async (e) => {
       e.preventDefault();
@@ -548,22 +557,40 @@
         return;
       }
       go.disabled = true;
-      action.textContent = "Sending video…";
+      action.textContent = file.disabled ? "Checking link…" : "Sending video…";
       try {
         let res = await fetch("/jobs", {
           method: "POST",
+          headers: { "X-Bacchi": "1" },
           body: new FormData(editor),
         });
         if (res.status === 413) throw Error("Choose a file under 1 GB.");
         let job = await res.json();
         if (job.error) throw Error(job.error);
+        localStorage.setItem("activeBacchi", job.id);
+        await watch(job.id);
+      } catch (err) {
+        notice.textContent = err.message;
+        go.disabled = false;
+        action.textContent = "Generate clips";
+      }
+    };
+    async function watch(id) {
+      go.disabled = true;
+      try {
         while (true) {
-          const response = await fetch("/jobs/" + job.id);
+          const response = await fetch("/jobs/" + id);
+          if (response.status === 404) localStorage.removeItem("activeBacchi");
           if (!response.ok) throw Error("Job unavailable. Try again.");
           const state = await response.json();
+          if (state.error || state.clips)
+            localStorage.removeItem("activeBacchi");
           if (state.error) throw Error(state.error);
           if (state.clips) {
-            recent = [...state.clips, ...recent].slice(0, 30);
+            recent = [
+              ...state.clips.map((c) => ({ ...c, saved: Date.now() })),
+              ...recent,
+            ].slice(0, 30);
             results.replaceChildren();
             render(recent);
             results.scrollIntoView({ behavior: "smooth" });
@@ -579,6 +606,8 @@
         go.disabled = false;
         action.textContent = "Generate clips";
       }
-    };
+    }
+    const pending = localStorage.getItem("activeBacchi");
+    if (pending && /^[0-9a-f]{32}$/.test(pending)) watch(pending);
   </script>
 </html>

@@ -1,9 +1,11 @@
+import os, secrets, threading, shutil, time
 import json, re, subprocess, uuid
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse, parse_qs
 import numpy as np
-import vosk, yt_dlp
+import vosk
+from source import resolve, seek, ImportFailure
 from flask import Flask, request, send_from_directory, abort
 
 app = Flask(__name__)
@@ -96,7 +98,9 @@ def rank(words, levels, duration, length, count):
         segment = words[a:b]
         energy = levels[int(s) : int(e + 0.999)]
         score = energy.mean() + energy.std() if energy.size else 0
-        score += 2 * len(hooks.intersection(w["word"] for w in segment[:9]))
+        score += 2 * len(
+            hooks.intersection(w["word"].lower().strip(".,!?") for w in segment[:9])
+        )
         score += min(3, len(segment) / length)
         if a and words[a - 1]["end"] > s:
             score -= 3
@@ -117,48 +121,34 @@ def process(folder, url, length, count, ratio, captions):
     src = folder / "input"
     try:
         if url:
-            job["status"] = "Importing from YouTube"
-            with yt_dlp.YoutubeDL(
-                dict(
-                    outtmpl=str(src),
-                    format="best[height<=1080][vcodec!=none][acodec!=none]",
-                    noplaylist=True,
-                    max_filesize=1024**3,
-                    match_filter=lambda info, **kw: (
-                        "Live stream" if info.get("is_live") else None
-                    ),
-                    quiet=True,
+            streams, duration, words, levels = resolve(url, job, src, analyze)
+        else:
+            job["status"] = "Reading video"
+            probe = json.loads(
+                subprocess.check_output(
+                    [
+                        "ffprobe",
+                        "-v",
+                        "error",
+                        "-protocol_whitelist",
+                        "file",
+                        "-format_whitelist",
+                        "mov,matroska,webm,avi,flv,mpegts,mpeg",
+                        "-show_format",
+                        "-show_streams",
+                        "-of",
+                        "json",
+                        src,
+                    ]
                 )
-            ) as dl:
-                dl.download([url])
-            if not src.exists():
-                raise ValueError()
-        job["status"] = "Reading video"
-        probe = json.loads(
-            subprocess.check_output(
-                [
-                    "ffprobe",
-                    "-v",
-                    "error",
-                    "-protocol_whitelist",
-                    "file",
-                    "-format_whitelist",
-                    "mov,matroska,webm,avi,flv,mpegts,mpeg",
-                    "-show_format",
-                    "-show_streams",
-                    "-of",
-                    "json",
-                    src,
-                ]
             )
-        )
-        duration = float(probe["format"]["duration"])
-        if not 1 <= duration <= 7200 or not any(
-            x["codec_type"] == "video" for x in probe["streams"]
-        ):
-            raise ValueError()
-        job["status"] = "Finding highlights"
-        words, levels = analyze(src)
+            duration = float(probe["format"]["duration"])
+            if not 1 <= duration <= 7200 or not any(
+                x["codec_type"] == "video" for x in probe["streams"]
+            ):
+                raise ValueError()
+            job["status"] = "Finding highlights"
+            words, levels = analyze(src)
         picks = rank(words, levels, duration, length, count)
         clips = []
         for i, (s, segment) in enumerate(picks, 1):
@@ -196,14 +186,20 @@ def process(folder, url, length, count, ratio, captions):
                     "ffmpeg",
                     "-v",
                     "error",
-                    "-protocol_whitelist",
-                    "file",
-                    "-format_whitelist",
-                    "mov,matroska,webm,avi,flv,mpegts,mpeg",
-                    "-ss",
-                    str(s),
-                    "-i",
-                    src,
+                    *(
+                        seek(streams, s)
+                        if url
+                        else [
+                            "-protocol_whitelist",
+                            "file",
+                            "-format_whitelist",
+                            "mov,matroska,webm,avi,flv,mpegts,mpeg",
+                            "-ss",
+                            str(s),
+                            "-i",
+                            src,
+                        ]
+                    ),
                     "-t",
                     str(length),
                     "-vf",
@@ -231,19 +227,59 @@ def process(folder, url, length, count, ratio, captions):
                 )
             )
         job.update(status="Done", clips=clips)
+    except ImportFailure as error:
+        job.update(error=str(error))
     except Exception:
-        app.logger.exception("Clip failed")
-        job.update(
-            error=(
-                "YouTube import unavailable. Upload your original file instead."
-                if job["status"].startswith("Import")
-                else "Could not process this video. Try a playable MP4 between 1 second and 2 hours."
+        if url:
+            job.update(
+                error="YouTube access failed. Check the server network and video availability, then retry."
             )
-        )
+        else:
+            app.logger.exception("Clip failed")
+            job.update(
+                error="Could not process this video. Try a playable MP4 between 1 second and 2 hours."
+            )
     finally:
         for path in folder.iterdir():
             if not path.name.startswith("bacchi-"):
                 path.unlink()
+
+
+slots = threading.BoundedSemaphore(4)
+
+
+@app.before_request
+def protect():
+    password = os.environ.get("BACCHI_PASSWORD")
+    auth = request.authorization
+    if password and not (
+        auth
+        and auth.type == "basic"
+        and auth.username == "bacchi"
+        and secrets.compare_digest((auth.password or "").encode(), password.encode())
+    ):
+        return "Sign in", 401, {"WWW-Authenticate": 'Basic realm="Bacchi Clipper"'}
+    if request.method == "POST" and request.headers.get("X-Bacchi") != "1":
+        abort(403)
+
+
+def expire():
+    while True:
+        if media.exists():
+            for folder in media.iterdir():
+                job = jobs.get(folder.name)
+                if job and not ("error" in job or "clips" in job):
+                    continue
+                if (
+                    re.fullmatch("[a-f0-9]{32}", folder.name)
+                    and time.time() - folder.stat().st_mtime > 86400
+                ):
+                    shutil.rmtree(folder, ignore_errors=True)
+                    jobs.pop(folder.name, None)
+        time.sleep(900)
+
+
+threading.Thread(target=expire, daemon=True).start()
 
 
 @app.get("/")
@@ -266,21 +302,28 @@ def create():
         or ratio not in ("original", "vertical", "square")
     ):
         abort(400)
-    key = uuid.uuid4().hex
-    folder = media / key
-    folder.mkdir(parents=True)
-    if file:
-        file.save(folder / "input")
-    jobs[key] = dict(status="Queued")
-    pool.submit(
-        process,
-        folder,
-        None if file else url,
-        length,
-        count,
-        ratio,
-        request.form.get("captions") == "on",
-    )
+    if not slots.acquire(False):
+        return {"error": "Server busy. Try again shortly."}, 429
+    try:
+        key = uuid.uuid4().hex
+        folder = media / key
+        folder.mkdir(parents=True)
+        if file:
+            file.save(folder / "input")
+        jobs[key] = dict(status="Queued")
+        future = pool.submit(
+            process,
+            folder,
+            None if file else url,
+            length,
+            count,
+            ratio,
+            request.form.get("captions") == "on",
+        )
+        future.add_done_callback(lambda _: slots.release())
+    except Exception:
+        slots.release()
+        raise
     return {"id": key}
 
 

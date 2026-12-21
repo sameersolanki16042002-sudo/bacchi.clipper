@@ -25,3 +25,67 @@ class TestClipper(unittest.TestCase):
 
     def test_short_silent(self):
         self.assertEqual(rank([], np.array([]), 4, 30, 5), [(0, [])])
+
+
+from unittest.mock import patch, Mock
+from io import BytesIO
+from source import resolve, seek
+from app import app
+import os
+
+
+class TestOnline(unittest.TestCase):
+    def test_access(self):
+        with patch.dict(os.environ, BACCHI_PASSWORD="sample"):
+            client = app.test_client()
+            self.assertEqual(client.get("/").status_code, 401)
+            with client.get("/", auth=("bacchi", "sample")) as response:
+                self.assertEqual(response.status_code, 200)
+            self.assertEqual(
+                client.post("/jobs", auth=("bacchi", "sample")).status_code, 403
+            )
+
+    @patch("source.yt_dlp.YoutubeDL")
+    def test_two_hours(self, mock):
+        dl = mock.return_value.__enter__.return_value
+        dl.extract_info.return_value = dict(
+            duration=7200,
+            requested_formats=[
+                dict(url="https://a.googlevideo.com/video"),
+                dict(url="https://a.googlevideo.com/audio"),
+            ],
+            subtitles={"en": [dict(ext="json3", url="caption")]},
+        )
+        dl.urlopen.return_value = BytesIO(
+            b'{"events":[{"tStartMs":7040000,"dDurationMs":1500,"segs":[{"utf8":"Why this matters"}]}]}'
+        )
+        analyze = Mock()
+        streams, duration, words, _ = resolve("link", {}, None, analyze)
+        dl.extract_info.assert_called_once_with("link", download=False)
+        dl.urlopen.assert_called_once_with("caption")
+        analyze.assert_not_called()
+        self.assertEqual(words[0]["start"], 7040)
+        self.assertEqual(seek(streams, 7040).count("7040"), 2)
+
+    @patch("source.yt_dlp.YoutubeDL")
+    def test_audio_only(self, mock):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+
+        dl = mock.return_value.__enter__.return_value
+        track = dict(
+            url="https://a.googlevideo.com/audio",
+            protocol="https",
+            vcodec="none",
+            acodec="opus",
+            abr=64,
+        )
+        dl.extract_info.return_value = dict(
+            duration=3600, url="https://a.googlevideo.com/video", formats=[track]
+        )
+        dl.urlopen.return_value = BytesIO(b"audio")
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "input"
+            resolve("link", {}, path, lambda src: ([], np.ones(1)))
+            self.assertEqual(path.read_bytes(), b"audio")
+            dl.urlopen.assert_called_once_with(track["url"])
