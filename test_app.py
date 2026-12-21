@@ -89,3 +89,16 @@ class TestOnline(unittest.TestCase):
             resolve("link", {}, path, lambda src: ([], np.ones(1)))
             self.assertEqual(path.read_bytes(), b"audio")
             dl.urlopen.assert_called_once_with(track["url"])
+
+    def test_transcript(self):
+        r = app.test_client().post(
+            "/moments",
+            headers={"X-Bacchi": "1"},
+            data=dict(
+                url="https://youtu.be/BaW_jenozKc",
+                length=30,
+                count=3,
+                transcript="0:00\nIntro\n0:45\nWhy this matters\n1:30\nDone",
+            ),
+        )
+        self.assertIn(r.json["moments"][0]["start"], (44, 45))

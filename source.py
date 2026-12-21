@@ -48,8 +48,8 @@ def resolve(url, job, src, analyze):
     opts = dict(
         noplaylist=True,
         quiet=True,
-        socket_timeout=15,
-        extractor_retries=1,
+        socket_timeout=5,
+        extractor_retries=0,
         js_runtimes={"node": {}, "deno": {}},
         format="bv[height<=1080][protocol=https]+ba[protocol=https]/b[height<=1080][protocol=https]",
     )

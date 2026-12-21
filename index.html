@@ -456,6 +456,30 @@
       </article>
     </form>
     <p role="status" id="notice"></p>
+    <details id="fallback" style="margin-top: 18px">
+      <summary style="color: var(--v)">
+        Find highlights from a YouTube transcript
+      </summary>
+      <article>
+        <p>
+          Keep the video link above. On YouTube, expand the description, choose
+          Show transcript and copy the text with timestamps. This finds start
+          and end times using your clip length and count. It does not produce
+          MP4 files.
+        </p>
+        <textarea
+          id="scriptText"
+          aria-label="Timestamped transcript"
+          maxlength="300000"
+          rows="6"
+          style="width: 100%; margin: 16px 0; padding: 12px"
+          placeholder="0:00 Introduction&#10;0:15 Why this matters"
+        ></textarea>
+        <button id="findTimes" type="button">Find timestamps</button>
+        <div id="momentsList" role="status"></div>
+      </article>
+    </details>
+
     <footer>
       <h2>Recent clips</h2>
       <p>
@@ -507,12 +531,43 @@
     ctx.fillRect(430, 23, 338, 3);
     ctx.fillRect(430, 304, 338, 3);
     function mode(link) {
+      fallback.hidden = !link;
       drop.hidden = file.disabled = link;
       linkbox.hidden = url.disabled = !link;
       youtube.classList.toggle("active", link);
       upload.classList.toggle("active", !link);
       notice.textContent = "";
     }
+    findTimes.onclick = async () => {
+      let data = new FormData(editor);
+      data.delete("file");
+      data.set("transcript", scriptText.value);
+      momentsList.replaceChildren();
+      try {
+        const res = await fetch("/moments", {
+          method: "POST",
+          headers: { "X-Bacchi": "1" },
+          body: data,
+        });
+        const result = await res.json();
+        if (result.error) throw Error(result.error);
+        notice.textContent = "";
+        const stamp = (t) =>
+          Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
+        for (const item of result.moments) {
+          const row = document.createElement("p"),
+            a = document.createElement("a");
+          a.href = item.link;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.textContent = stamp(item.start) + " – " + stamp(item.end) + " ↗";
+          row.append(a, "  " + item.quote);
+          momentsList.append(row);
+        }
+      } catch (err) {
+        momentsList.textContent = err.message;
+      }
+    };
     mode(true);
     upload.onclick = () => mode(false);
     youtube.onclick = () => mode(true);
@@ -585,6 +640,10 @@
           const state = await response.json();
           if (state.error || state.clips)
             localStorage.removeItem("activeBacchi");
+          if (state.transcript) {
+            fallback.hidden = false;
+            fallback.open = true;
+          }
           if (state.error) throw Error(state.error);
           if (state.clips) {
             recent = [

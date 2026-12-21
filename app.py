@@ -102,6 +102,8 @@ def rank(words, levels, duration, length, count):
             hooks.intersection(w["word"].lower().strip(".,!?") for w in segment[:9])
         )
         score += min(3, len(segment) / length)
+        if segment:
+            score -= min(5, segment[0]["start"] - s)
         if a and words[a - 1]["end"] > s:
             score -= 3
         if b and words[b - 1]["end"] > e:
@@ -229,11 +231,25 @@ def process(folder, url, length, count, ratio, captions):
         job.update(status="Done", clips=clips)
     except ImportFailure as error:
         job.update(error=str(error))
-    except Exception:
+    except Exception as exc:
         if url:
-            job.update(
-                error="YouTube access failed. Check the server network and video availability, then retry."
-            )
+            detail = str(exc).lower()
+            message = "Bacchi could not read this YouTube video. Try the timestamped transcript below."
+            if "tunnel connection failed: 403" in detail:
+                message = "This server’s network blocked YouTube (HTTP 403). Retrying here won’t help. Use the transcript below for timestamp links or upload a file for MP4 export."
+            elif "timed out" in detail or "timeout" in detail:
+                message = "The server timed out connecting to YouTube. Use the transcript below to find highlights."
+            elif "403" in detail:
+                message = "The server received HTTP 403 while requesting YouTube data. Use the transcript below to find highlights."
+            elif "sign in" in detail or "private video" in detail:
+                message = "YouTube requires sign-in for this request. Bacchi can only import publicly accessible videos."
+            elif "format is not available" in detail:
+                message = "YouTube did not offer a compatible direct video stream."
+            elif isinstance(exc, subprocess.CalledProcessError):
+                message = (
+                    "Bacchi found the video but could not render the selected segment."
+                )
+            job.update(error=message, transcript=True)
         else:
             app.logger.exception("Clip failed")
             job.update(
@@ -285,6 +301,44 @@ threading.Thread(target=expire, daemon=True).start()
 @app.get("/")
 def home():
     return send_from_directory(root, "index.html")
+
+
+@app.post("/moments")
+def moments():
+    url = youtube(request.form.get("url", "").strip())
+    length = request.form.get("length", type=int)
+    count = request.form.get("count", type=int)
+    if not url or length not in (15, 30, 60, 90) or count not in (1, 3, 5, 10):
+        return {"error": "Enter a YouTube link and choose clip settings."}, 400
+    text = request.form.get("transcript", "")
+    if len(text) > 300000:
+        return {"error": "Use up to 300,000 characters."}, 400
+    words = []
+    for match in re.finditer(
+        r"(?m)^[ \t]*(?:(\d{1,2}):)?(\d{1,2}):([0-5]\d)\s+([^\n]+)", text
+    ):
+        h, m, s, line = match.groups()
+        t = int(h or 0) * 3600 + int(m) * 60 + int(s)
+        if t > 7200 or (words and t < words[-1]["start"]):
+            continue
+        words.extend(dict(start=t, end=t + 0.1, word=w) for w in line.split()[:60])
+    if not words or words[-1]["start"] <= words[0]["start"]:
+        return {
+            "error": "Include at least two increasing timestamps, like 0:00 and 0:15, each followed by speech."
+        }, 400
+    picks = rank(words, np.array([]), words[-1]["start"] + 3, length, count)
+    return {
+        "moments": [
+            dict(
+                start=int(t),
+                end=min(int(t) + length, words[-1]["start"] + 3),
+                link=url + "&t=" + str(int(t)) + "s",
+                quote=" ".join(w["word"] for w in segment[:14]),
+            )
+            for t, segment in picks
+            if segment
+        ]
+    }
 
 
 @app.post("/jobs")
