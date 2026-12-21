@@ -37,3 +37,11 @@ Open http://127.0.0.1:8000. Local development has no password by default. Use th
 You can return in the same browser while processing continues. Jobs live in server memory and do not survive a server restart. Source files are removed after processing. The server checks every 15 minutes for job folders older than 24 hours. Exports can disappear earlier on ephemeral hosts. Recent links are stored in the browser. Download clips you want to keep.
 
 The [Vosk English model](https://alphacephei.com/vosk/models) is downloaded separately under Apache 2.0. No weights, user videos or credentials ship in this repository.
+
+## Render trial
+
+The Blueprint uses one free web instance with a generated password. Free instances may sleep, lose temporary files, or run out of memory during rendering. This configuration is for testing. Check outbound YouTube access before relying on it for long jobs.
+
+For an end-to-end test, set BACCHI_PASSWORD privately in the test environment and run
+`python verify_export.py https://YOUR-SERVICE.onrender.com 'AUTHORIZED_YOUTUBE_URL'`.
+The test requests one 15-second export and decodes the result with FFmpeg. A small local video path instead of the URL tests uploading only. The server retains the test clip under the same policy as other exports.

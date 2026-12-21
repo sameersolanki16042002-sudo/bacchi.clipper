@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: bacchi-clipper
+    runtime: docker
+    plan: free
+    autoDeploy: false
+    envVars:
+      - key: BACCHI_PASSWORD
+        generateValue: true
