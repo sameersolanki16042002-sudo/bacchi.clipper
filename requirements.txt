@@ -1,0 +1,4 @@
+Flask
+numpy
+yt-dlp
+vosk

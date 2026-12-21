@@ -1,0 +1,584 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>Bacchi Clipper</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f7f7fc;
+      color: #19172c;
+      font:
+        15px Arial,
+        sans-serif;
+      --v: #6943ed;
+    }
+    header {
+      background: white;
+      border-bottom: 1px solid #e6e5ef;
+    }
+    nav,
+    main {
+      width: min(1110px, 92%);
+      margin: auto;
+    }
+    nav,
+    button,
+    label,
+    .row,
+    h2,
+    summary {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    nav {
+      height: 76px;
+      font-size: 21px;
+      letter-spacing: -0.9px;
+      font-weight: 750;
+    }
+    svg {
+      width: 20px;
+      height: 20px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    nav svg {
+      width: 37px;
+      height: 37px;
+    }
+    button,
+    select,
+    input {
+      font: inherit;
+      color: inherit;
+    }
+    button,
+    select,
+    summary {
+      cursor: pointer;
+    }
+    button {
+      justify-content: center;
+      background: white;
+      border: 1px solid #e5e3ef;
+      border-radius: 10px;
+      padding: 12px 17px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    nav button {
+      margin-left: auto;
+    }
+    section {
+      position: relative;
+      padding: 55px 0 36px;
+      overflow: hidden;
+    }
+    h1 {
+      font-size: clamp(36px, 5vw, 58px);
+      letter-spacing: -0.06em;
+      margin: 0 0 12px;
+    }
+    span,
+    h2 svg {
+      color: var(--v);
+    }
+    p,
+    small {
+      color: #726f85;
+      line-height: 1.5;
+    }
+    p {
+      margin: 0;
+      font-size: 16px;
+    }
+    canvas {
+      position: absolute;
+      right: 0;
+      top: 18px;
+      width: 48%;
+      height: 165px;
+      mask-image: linear-gradient(
+        90deg,
+        transparent,
+        #000 23%,
+        #000 86%,
+        transparent
+      );
+      z-index: -1;
+    }
+    form {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr;
+      gap: 22px;
+    }
+    article,
+    dialog {
+      border: 1px solid #e5e4ef;
+      border-radius: 20px;
+      padding: 28px;
+      background: white;
+      box-shadow: 0 6px 20px #28215506;
+    }
+    h2 {
+      font-size: 20px;
+      letter-spacing: -0.6px;
+      margin: 0 0 24px;
+    }
+    h2 svg {
+      width: 23px;
+      height: 23px;
+    }
+    .tabs {
+      background: #f2f2f8;
+      padding: 5px;
+      border-radius: 12px;
+      display: flex;
+      margin-bottom: 20px;
+    }
+    .tabs button {
+      flex: 1;
+      background: none;
+      border: none;
+      color: #68667b;
+      padding: 11px 4px;
+    }
+    .tabs .active {
+      background: white;
+      color: var(--v);
+      box-shadow: 0 2px 6px #23196116;
+    }
+    .zone {
+      height: 278px;
+      flex-direction: column;
+      justify-content: center;
+      background: #faf9ff;
+      border: 1.5px dashed #c5b8fc;
+      border-radius: 14px;
+      cursor: pointer;
+      text-align: center;
+      padding: 20px;
+    }
+    .zone:hover {
+      background: #f4f0ff;
+    }
+    .zone svg {
+      width: 60px;
+      height: 60px;
+      background: #eee9ff;
+      color: var(--v);
+      padding: 15px;
+      border-radius: 18px;
+      margin-bottom: 8px;
+    }
+    strong {
+      font-size: 17px;
+      overflow-wrap: anywhere;
+      max-width: 100%;
+    }
+    .zone span {
+      background: white;
+      padding: 11px 19px;
+      border: 1px solid #dcd5ff;
+      border-radius: 9px;
+      font-weight: bold;
+      margin-top: 10px;
+    }
+    label {
+      font-weight: 600;
+      font-size: 14px;
+    }
+    small {
+      font-weight: 400;
+      font-size: 13px;
+    }
+    .row > * {
+      flex: 1;
+      min-width: 0;
+    }
+    select,
+    input[type="url"] {
+      width: 100%;
+      border: 1px solid #dedde8;
+      border-radius: 9px;
+      padding: 12px;
+      background: white;
+      font-weight: 400;
+      margin-top: 9px;
+    }
+    select {
+      display: block;
+    }
+    aside label {
+      display: block;
+    }
+    aside > .row {
+      gap: 18px;
+      margin-bottom: 22px;
+    }
+    .switch {
+      display: flex;
+      justify-content: space-between;
+      margin: 22px 0;
+    }
+    .switch input {
+      appearance: none;
+      background: #cccada;
+      width: 40px;
+      height: 23px;
+      border-radius: 22px;
+      cursor: pointer;
+      padding: 3px;
+    }
+    .switch input:checked {
+      background: var(--v);
+    }
+    .switch input:before {
+      content: "";
+      display: block;
+      background: white;
+      width: 17px;
+      height: 17px;
+      border-radius: 50%;
+    }
+    .switch input:checked:before {
+      margin-left: 17px;
+    }
+    #go {
+      width: 100%;
+      background: linear-gradient(110deg, #7350ff, #5c32df);
+      color: white;
+      padding: 16px;
+      font-size: 16px;
+      box-shadow: 0 5px 13px #6441ff26;
+    }
+    #go:disabled {
+      opacity: 0.7;
+    }
+    footer {
+      margin: 36px 0;
+    }
+    #results {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
+      gap: 16px;
+    }
+    video {
+      width: 100%;
+      height: 300px;
+      background: #12111a;
+      border-radius: 12px;
+    }
+    a {
+      color: var(--v);
+    }
+    dialog {
+      width: min(440px, 92%);
+    }
+    dialog::backdrop {
+      background: #19172c66;
+    }
+    #notice {
+      color: #a63351;
+      margin-top: 14px;
+    }
+    #linkbox {
+      padding: 30px 10px;
+    }
+    #linkbox p {
+      margin-top: 16px;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    @media (max-width: 850px) {
+      canvas {
+        display: none;
+      }
+      form {
+        grid-template-columns: 1fr;
+      }
+      article {
+        padding: 20px;
+      }
+      section {
+        padding: 32px 0;
+      }
+      .zone {
+        height: 225px;
+      }
+      nav {
+        font-size: 18px;
+      }
+      nav button {
+        padding: 10px;
+      }
+      p {
+        font-size: 14px;
+      }
+    }
+  </style>
+  <header>
+    <nav>
+      <svg viewBox="0 0 40 40">
+        <rect width="40" height="40" rx="12" fill="#6943ed" stroke="none" />
+        <path
+          stroke="white"
+          stroke-width="4"
+          d="M10 26L18 12M18 28L26 14M26 28L30 21"
+        /></svg
+      >Bacchi Clipper<button onclick="help.showModal()">How it works</button>
+    </nav>
+  </header>
+  <main>
+    <section>
+      <canvas id="wave" width="1100" height="330"></canvas>
+      <h1>AI Clipper<span>.</span></h1>
+      <p>Turn long videos into shareable highlights.</p>
+    </section>
+    <form id="editor">
+      <article>
+        <h2>
+          <svg viewBox="0 0 24 24">
+            <rect x="2" y="4" width="20" height="16" rx="4" />
+            <path d="M10 9L15 12L10 15Z" /></svg
+          >Video source
+        </h2>
+        <div class="tabs">
+          <button type="button" id="upload" class="active">
+            <svg viewBox="0 0 24 24">
+              <path d="M12 16V3M7 8L12 3L17 8M4 15V20H20V15" /></svg
+            >Upload video</button
+          ><button type="button" id="youtube">
+            <svg viewBox="0 0 24 24">
+              <rect
+                x="1"
+                y="5"
+                width="22"
+                height="15"
+                rx="5"
+                fill="#fa3042"
+                stroke="none"
+              />
+              <path d="M10 9L16 12.5L10 16Z" fill="white" stroke="none" /></svg
+            >YouTube link
+          </button>
+        </div>
+        <label class="zone" id="drop" tabindex="0"
+          ><input
+            hidden
+            type="file"
+            id="file"
+            name="file"
+            accept="video/*"
+          /><svg viewBox="0 0 24 24">
+            <path
+              d="M6 18C0 17 0 9 6 8C8 1 18 2 19 10C24 11 24 18 18 18M12 21V11M8 15L12 11L16 15"
+            /></svg
+          ><strong id="filename">Drop your video here</strong
+          ><small>MP4, MOV, WebM or MKV · Up to 1 GB</small
+          ><span>Browse files</span></label
+        >
+        <div id="linkbox" hidden>
+          <label for="url">YouTube video URL</label
+          ><input
+            type="url"
+            id="url"
+            name="url"
+            placeholder="https://www.youtube.com/watch?v=…"
+            disabled
+          />
+          <p>
+            Use a public video you own or have permission to download. Some
+            videos require a file upload.
+          </p>
+        </div>
+      </article>
+      <article>
+        <aside>
+          <h2>
+            <svg viewBox="0 0 24 24">
+              <path d="M3 7H7M11 7H21M3 17H13M17 17H21" />
+              <circle cx="9" cy="7" r="2.5" />
+              <circle cx="15" cy="17" r="2.5" /></svg
+            >Clip settings
+          </h2>
+          <div class="row">
+            <label
+              >Clip length<select name="length">
+                <option value="15">15 seconds</option>
+                <option selected value="30">30 seconds</option>
+                <option value="60">60 seconds</option>
+                <option value="90">90 seconds</option>
+              </select></label
+            >
+            <label
+              >Max clips<select name="count">
+                <option value="1">1 clip</option>
+                <option selected value="3">3 clips</option>
+                <option value="5">5 clips</option>
+                <option value="10">10 clips</option>
+              </select></label
+            >
+          </div>
+          <label
+            >Aspect ratio<select name="ratio">
+              <option value="vertical">9:16 — Vertical</option>
+              <option value="original">Original size</option>
+              <option value="square">1:1 — Square</option>
+            </select></label
+          >
+          <label class="switch"
+            ><div>
+              Auto captions<br /><small>English · Burned into video</small>
+            </div>
+            <input type="checkbox" checked name="captions"
+          /></label>
+          <button id="go">
+            <svg viewBox="0 0 24 24">
+              <path
+                d="M10 4Q10 12 2 13Q10 14 10 22Q11 14 18 13Q11 12 10 4ZM19 2V8M16 5H22"
+              /></svg
+            ><b id="action">Generate clips</b>
+          </button>
+        </aside>
+      </article>
+    </form>
+    <p role="status" id="notice"></p>
+    <footer>
+      <h2>Recent clips</h2>
+      <div id="results"><p>Your generated clips will appear here.</p></div>
+    </footer>
+    <dialog id="help">
+      <h2>How it works</h2>
+      <p>
+        Choose a video up to two hours long. Bacchi ranks moments by speech,
+        opening phrases and changes in volume. English speech works best. Silent
+        footage uses spaced samples.
+      </p>
+      <br />
+      <p>
+        Vertical and square exports crop the center. Short sources may yield
+        fewer clips. Review captions and framing before posting.
+      </p>
+      <br /><button onclick="help.close()">Got it</button>
+    </dialog>
+  </main>
+  <script>
+    const ctx = wave.getContext("2d");
+    for (let i = 0; i < 138; i++) {
+      let x = i * 8,
+        h =
+          5 +
+          Math.abs(Math.sin(i * 0.111) * Math.cos(i * 0.054)) *
+            (50 + 70 * Math.sin(i * 71) ** 2);
+      ctx.fillStyle = x >= 440 && x <= 760 ? "#7040ff" : "#cbc0fb";
+      ctx.beginPath();
+      ctx.roundRect(x, 165 - h, 5, h * 2, 3);
+      ctx.fill();
+    }
+    ctx.fillStyle = "#7040ff12";
+    ctx.fillRect(432, 23, 336, 284);
+    ctx.fillStyle = "#7243fc";
+    for (let x of [430, 762]) {
+      ctx.fillRect(x, 23, 6, 284);
+      ctx.beginPath();
+      ctx.roundRect(x - 8, 137, 22, 56, 6);
+      ctx.fill();
+      ctx.fillStyle = "white";
+      ctx.fillRect(x + 2, 151, 2, 28);
+      ctx.fillStyle = "#7243fc";
+    }
+    ctx.fillRect(430, 23, 338, 3);
+    ctx.fillRect(430, 304, 338, 3);
+    function mode(link) {
+      drop.hidden = file.disabled = link;
+      linkbox.hidden = url.disabled = !link;
+      youtube.classList.toggle("active", link);
+      upload.classList.toggle("active", !link);
+      notice.textContent = "";
+    }
+    upload.onclick = () => mode(false);
+    youtube.onclick = () => mode(true);
+    drop.onkeydown = (e) => {
+      if (e.key === "Enter") file.click();
+    };
+    drop.ondragover = (e) => e.preventDefault();
+    drop.ondrop = (e) => {
+      e.preventDefault();
+      file.files = e.dataTransfer.files;
+      file.onchange();
+    };
+    file.onchange = () =>
+      (filename.textContent = file.files[0]?.name || "Drop your video here");
+    function render(clips) {
+      for (const c of clips) {
+        if (!/^\/clips\/[a-f0-9]{32}\/bacchi-\d+\.mp4$/.test(c.file)) continue;
+        results.querySelector(":scope > p")?.remove();
+        const card = document.createElement("article");
+        card.innerHTML =
+          "<video controls preload=metadata></video><p></p><br><a download>Download MP4 ↓</a>";
+        card.querySelector("video").src = card.querySelector("a").href = c.file;
+        card.querySelector("p").textContent =
+          "From " +
+          Math.floor(c.start / 60) +
+          ":" +
+          String(Math.floor(c.start % 60)).padStart(2, "0") +
+          " · " +
+          (c.text || "Video highlight");
+        results.append(card);
+      }
+    }
+    let recent = JSON.parse(localStorage.getItem("bacchi") || "[]");
+    render(recent);
+    editor.onsubmit = async (e) => {
+      e.preventDefault();
+      notice.textContent = "";
+      if (!file.disabled && !file.files.length) {
+        notice.textContent = "Choose a video to start.";
+        return;
+      }
+      go.disabled = true;
+      action.textContent = "Sending video…";
+      try {
+        let res = await fetch("/jobs", {
+          method: "POST",
+          body: new FormData(editor),
+        });
+        if (res.status === 413) throw Error("Choose a file under 1 GB.");
+        let job = await res.json();
+        if (job.error) throw Error(job.error);
+        while (true) {
+          const response = await fetch("/jobs/" + job.id);
+          if (!response.ok) throw Error("Job unavailable. Try again.");
+          const state = await response.json();
+          if (state.error) throw Error(state.error);
+          if (state.clips) {
+            recent = [...state.clips, ...recent].slice(0, 30);
+            results.replaceChildren();
+            render(recent);
+            results.scrollIntoView({ behavior: "smooth" });
+            localStorage.setItem("bacchi", JSON.stringify(recent));
+            break;
+          }
+          action.textContent = state.status + "…";
+          await new Promise((r) => setTimeout(r, 1200));
+        }
+      } catch (err) {
+        notice.textContent = err.message;
+      } finally {
+        go.disabled = false;
+        action.textContent = "Generate clips";
+      }
+    };
+  </script>
+</html>

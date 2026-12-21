@@ -1,0 +1,8 @@
+.deps/
+.venv/
+model/
+media/
+.env*
+__pycache__/
+*.mp4
+*.zip
