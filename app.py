@@ -6,9 +6,12 @@ from urllib.parse import urlparse, parse_qs
 import numpy as np
 import vosk
 from source import resolve, seek, ImportFailure
-from flask import Flask, request, send_from_directory, abort
+from flask import Flask, request, send_from_directory, abort, session
 
 app = Flask(__name__)
+app.secret_key = secrets.token_bytes(32)
+app.config.update(SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_HTTPONLY=True,
+                  SESSION_COOKIE_SECURE=bool(os.getenv("RENDER")))
 app.config["MAX_CONTENT_LENGTH"] = 1024**3 + 65536
 root = Path(__file__).resolve().parent
 media = root / "media"
@@ -264,6 +267,28 @@ def process(folder, url, length, count, ratio, captions):
 
 
 slots = threading.BoundedSemaphore(4)
+active = set()
+queue_lock = threading.Lock()
+
+
+def release_slot(owner):
+    with queue_lock:
+        active.discard(owner)
+        slots.release()
+
+
+def owned_job(key):
+    job = jobs.get(key)
+    if not job or job.get("owner") != session.get("owner") or not session.get("owner"):
+        abort(404)
+    return job
+
+
+@app.after_request
+def private_media(response):
+    if request.path.startswith(("/jobs", "/clips/")):
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @app.before_request
@@ -302,6 +327,7 @@ threading.Thread(target=expire, daemon=True).start()
 
 @app.get("/")
 def home():
+    session.setdefault("owner", secrets.token_hex(24))
     return send_from_directory(root, "index.html")
 
 
@@ -366,6 +392,24 @@ def youtube_status():
 
 @app.post("/jobs")
 def create():
+    owner = session.setdefault("owner", secrets.token_hex(24))
+    with queue_lock:
+        if owner in active:
+            return {"error": "You already have a video processing. Wait for it to finish."}, 429
+        if not slots.acquire(False):
+            return {"error": "The free queue is full. Try again shortly."}, 429
+        active.add(owner)
+    try:
+        response = enqueue(owner)
+    except Exception:
+        release_slot(owner)
+        raise
+    if isinstance(response, tuple):
+        release_slot(owner)
+    return response
+
+
+def enqueue(owner):
     url = youtube(request.form.get("url", "").strip())
     file = request.files.get("file")
     if not file and not url:
@@ -379,38 +423,33 @@ def create():
         or ratio not in ("original", "vertical", "square")
     ):
         abort(400)
-    if not slots.acquire(False):
-        return {"error": "Server busy. Try again shortly."}, 429
-    try:
-        key = uuid.uuid4().hex
-        folder = media / key
-        folder.mkdir(parents=True)
-        if file:
-            file.save(folder / "input")
-        jobs[key] = dict(status="Queued")
-        future = pool.submit(
-            process,
-            folder,
-            None if file else url,
-            length,
-            count,
-            ratio,
-            request.form.get("captions") == "on",
-        )
-        future.add_done_callback(lambda _: slots.release())
-    except Exception:
-        slots.release()
-        raise
+    key = uuid.uuid4().hex
+    folder = media / key
+    folder.mkdir(parents=True)
+    if file:
+        file.save(folder / "input")
+    jobs[key] = dict(status="Queued", owner=owner)
+    future = pool.submit(
+        process,
+        folder,
+        None if file else url,
+        length,
+        count,
+        ratio,
+        request.form.get("captions") == "on",
+    )
+    future.add_done_callback(lambda _: release_slot(owner))
     return {"id": key}
 
 
 @app.get("/jobs/<key>")
 def status(key):
-    return jobs.get(key) or abort(404)
+    return {k: v for k, v in owned_job(key).items() if k != "owner"}
 
 
 @app.get("/clips/<key>/<name>")
 def clip(key, name):
+    owned_job(key)
     if not re.fullmatch("[a-f0-9]{32}", key) or not re.fullmatch(
         r"bacchi-\d+\.mp4", name
     ):

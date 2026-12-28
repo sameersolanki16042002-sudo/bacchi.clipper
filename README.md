@@ -13,7 +13,7 @@ docker build -t bacchi-clipper .
 docker run --rm -p 127.0.0.1:3000:3000 -e BACCHI_PASSWORD bacchi-clipper
 ```
 
-Route HTTPS through a reverse proxy to port 3000. Set upload limits and timeouts appropriate to your host. Sign in as **bacchi**. Use a single always-on instance with outbound HTTPS, CPU and temporary disk for video rendering. Do not expose the development server. The container uses one Gunicorn worker with a four-job limit and serial rendering. Keep this shared workspace restricted to trusted users. It has no per-user isolation or billing.
+Route HTTPS through a reverse proxy to port 3000. Set upload limits and timeouts appropriate to your host. Sign in as **bacchi**. Use a single always-on instance with outbound HTTPS, CPU and temporary disk for video rendering. Do not expose the development server. The container uses one Gunicorn worker with a four-job limit and serial rendering. Keep this shared workspace restricted to trusted users. Each browser session can submit one active job and access only its own job status and exports. Clearing cookies or restarting the worker invalidates access. This trial has no individual accounts, abuse protection or billing controls.
 
 ## Run locally
 

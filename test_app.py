@@ -102,3 +102,23 @@ class TestOnline(unittest.TestCase):
             ),
         )
         self.assertIn(r.json["moments"][0]["start"], (44, 45))
+
+    def test_private_job_and_queue(self):
+        from concurrent.futures import Future
+        from app import jobs
+        first, second = app.test_client(), app.test_client()
+        pending = Future()
+        args = dict(headers={"X-Bacchi": "1"}, data=dict(
+            url="https://youtu.be/BaW_jenozKc", length=15, count=1, ratio="original"))
+        with patch("app.pool.submit", return_value=pending):
+            key = first.post("/jobs", **args).json["id"]
+            try:
+                self.assertEqual(first.post("/jobs", **args).status_code, 429)
+                self.assertEqual(first.get("/jobs/"+key).json, {"status":"Queued"})
+                self.assertEqual(second.get("/jobs/"+key).status_code, 404)
+                self.assertEqual(second.get("/clips/"+key+"/bacchi-1.mp4").status_code, 404)
+            finally:
+                pending.set_result(None)
+                jobs.pop(key)
+                from app import media
+                (media/key).rmdir()
