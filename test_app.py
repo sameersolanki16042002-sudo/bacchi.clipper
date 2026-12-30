@@ -38,7 +38,12 @@ class TestOnline(unittest.TestCase):
     def test_access(self):
         with patch.dict(os.environ, BACCHI_PASSWORD="sample"):
             client = app.test_client()
-            self.assertEqual(client.get("/").status_code, 401)
+            self.assertIn(b"App password", client.get("/").data)
+            self.assertEqual(client.get("/youtube-status").status_code,401)
+            self.assertEqual(client.post("/login",data={"password":"wrong"}).status_code,401)
+            with client.post("/login",data={"password":"sample"},follow_redirects=True) as result:
+                self.assertIn(b"Video source", result.data)
+            client=app.test_client()
             with client.get("/", auth=("bacchi", "sample")) as response:
                 self.assertEqual(response.status_code, 200)
             self.assertEqual(

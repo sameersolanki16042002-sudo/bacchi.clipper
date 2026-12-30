@@ -6,7 +6,7 @@ from urllib.parse import urlparse, parse_qs
 import numpy as np
 import vosk
 from source import resolve, seek, ImportFailure
-from flask import Flask, request, send_from_directory, abort, session
+from flask import redirect, render_template_string, Flask, request, send_from_directory, abort, session
 
 app = Flask(__name__)
 app.secret_key = secrets.token_bytes(32)
@@ -291,17 +291,39 @@ def private_media(response):
     return response
 
 
+def login_page(failed=False):
+    service = os.getenv("RENDER_SERVICE_ID")
+    dashboard = f"https://dashboard.render.com/web/{service}/env" if service else None
+    html = render_template_string((root / "login.html").read_text(), failed=failed, dashboard=dashboard)
+    return html, 401 if failed else 200, {"Cache-Control":"no-store", "X-Frame-Options":"DENY"}
+
+
+@app.post("/login")
+def login():
+    if request.content_length is None or request.content_length > 2048:
+        abort(413)
+    password = os.getenv("BACCHI_PASSWORD")
+    if password and not secrets.compare_digest(request.form.get("password","").encode(),password.encode()):
+        return login_page(True)
+    session["authenticated"] = True
+    return redirect("/", code=303)
+
+
 @app.before_request
 def protect():
     password = os.environ.get("BACCHI_PASSWORD")
     auth = request.authorization
-    if password and not (
+    if request.endpoint == "login":
+        return
+    if password and not session.get("authenticated") and not (
         auth
         and auth.type == "basic"
         and auth.username == "bacchi"
         and secrets.compare_digest((auth.password or "").encode(), password.encode())
     ):
-        return "Sign in", 401, {"WWW-Authenticate": 'Basic realm="Bacchi Clipper"'}
+        if request.endpoint == "home":
+            return login_page()
+        return {"error":"Session expired. Refresh to sign in."}, 401
     if request.method == "POST" and request.headers.get("X-Bacchi") != "1":
         abort(403)
 

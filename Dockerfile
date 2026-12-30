@@ -6,7 +6,7 @@ WORKDIR /srv
 COPY requirements.txt .
 RUN --mount=type=secret,id=ca,target=/etc/ssl/certs/ca-certificates.crt pip install --no-cache-dir -r requirements.txt
 RUN --mount=type=secret,id=ca,target=/etc/ssl/certs/ca-certificates.crt curl -fsSL https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip -o speech.zip && echo '30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498  speech.zip' | sha256sum -c - && unzip -q speech.zip && mv vosk-model-small-en-us-0.15 model && rm speech.zip
-COPY app.py source.py index.html ./
+COPY app.py source.py login.html index.html ./
 RUN useradd -m worker && mkdir media && chown worker media
 USER worker
 ENV PORT=3000

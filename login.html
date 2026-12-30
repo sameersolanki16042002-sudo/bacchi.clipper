@@ -1,0 +1,21 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Bacchi Clipper</title>
+<style>
+*{box-sizing:border-box}body{display:grid;place-items:center;min-height:100svh;margin:0;background:#f7f7fc;color:#19172c;font:16px Arial,sans-serif}
+main{width:min(420px,92%);background:white;padding:32px;border:1px solid #e5e4ef;border-radius:20px;box-shadow:0 10px 36px #2821550a}
+strong{color:#6743ee}h1{letter-spacing:-1px;font-size:29px;margin:32px 0 12px}
+p{color:#68667b;line-height:1.5}label{font-weight:bold;font-size:14px}
+button,input{width:100%;font:inherit;padding:14px;border:1px solid #dcdbe8;border-radius:10px;margin-top:10px}
+button{cursor:pointer;background:#6943ed;color:white;font-weight:bold}a{color:#5734ca}
+[role=alert]{color:#ac2135}footer{font-size:14px;margin-top:24px}
+</style>
+<main><strong>Bacchi Clipper</strong>
+<h1>Open your clipper</h1><p>This preview is private. Enter the app password to continue.</p>
+<form method="post" action="/login">
+<label for="password">App password</label>
+<input required id="password" name="password" type="password" autocomplete="current-password" maxlength="256">
+{% if failed %}<p role="alert">Incorrect password. Try again.</p>{% endif %}
+<button>Open Bacchi Clipper</button></form>
+{% if dashboard %}<footer>Owner? Find <b>BACCHI_PASSWORD</b> in <a href="{{ dashboard }}" rel="noreferrer" target="_blank">Render settings</a>.</footer>{% endif %}
+</main></html>
