@@ -118,6 +118,10 @@ def rank(words, levels, duration, length, count):
             chosen.append((s, segment))
             if len(chosen) == count:
                 break
+    if count == 2 and len(chosen) < 2 and duration >= 2 * length:
+        first = next(c for c in sorted(candidates,key=lambda c:-c[0]) if c[1] >= length or c[1] <= duration-2*length)
+        other = max((c for c in candidates if abs(c[1]-first[1]) >= length),key=lambda c:c[0])
+        return [(c[1],c[2]) for c in (first,other)]
     return chosen
 
 
@@ -159,6 +163,7 @@ def process(folder, url, length, count, ratio, captions):
         for i, (s, segment) in enumerate(picks, 1):
             job["status"] = f"Rendering clip {i} of {len(picks)}"
             filters = {
+                "fullhd": "scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1",
                 "original": "scale=trunc(iw/2)*2:trunc(ih/2)*2",
                 "vertical": "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280",
                 "square": "scale=720:720:force_original_aspect_ratio=increase,crop=720:720",
@@ -213,6 +218,7 @@ def process(folder, url, length, count, ratio, captions):
                     "libx264",
                     "-preset",
                     "veryfast",
+                    "-threads", "2",
                     "-pix_fmt",
                     "yuv420p",
                     "-c:a",
@@ -358,7 +364,7 @@ def moments():
     url = youtube(request.form.get("url", "").strip())
     length = request.form.get("length", type=int)
     count = request.form.get("count", type=int)
-    if not url or length not in (15, 30, 60, 90) or count not in (1, 3, 5, 10):
+    if not url or length not in (15, 30, 45, 60, 90) or count not in (1, 2, 3, 5, 10):
         return {"error": "Enter a YouTube link and choose clip settings."}, 400
     text = request.form.get("transcript", "")
     if len(text) > 300000:
@@ -440,9 +446,9 @@ def enqueue(owner):
     count = request.form.get("count", type=int)
     ratio = request.form.get("ratio")
     if (
-        length not in (15, 30, 60, 90)
-        or count not in (1, 3, 5, 10)
-        or ratio not in ("original", "vertical", "square")
+        length not in (15, 30, 45, 60, 90)
+        or count not in (1, 2, 3, 5, 10)
+        or ratio not in ("original", "vertical", "square", "fullhd")
     ):
         abort(400)
     key = uuid.uuid4().hex
