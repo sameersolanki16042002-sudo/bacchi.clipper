@@ -6,12 +6,23 @@ from urllib.parse import urlparse, parse_qs
 import numpy as np
 import vosk
 from source import resolve, seek, ImportFailure
-from flask import redirect, render_template_string, Flask, request, send_from_directory, abort, session
+from flask import (
+    redirect,
+    render_template_string,
+    Flask,
+    request,
+    send_from_directory,
+    abort,
+    session,
+)
 
 app = Flask(__name__)
 app.secret_key = secrets.token_bytes(32)
-app.config.update(SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_HTTPONLY=True,
-                  SESSION_COOKIE_SECURE=bool(os.getenv("RENDER")))
+app.config.update(
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SECURE=bool(os.getenv("RENDER")),
+)
 app.config["MAX_CONTENT_LENGTH"] = 1024**3 + 65536
 root = Path(__file__).resolve().parent
 media = root / "media"
@@ -47,7 +58,7 @@ def youtube(url):
         return "https://www.youtube.com/watch?v=" + key
 
 
-def analyze(src):
+def analyze(src, speech=True, start=0, length=None):
     # Process one second at a time so memory use stays bounded on long recordings.
     rec = vosk.KaldiRecognizer(model, 16000)
     rec.SetWords(True)
@@ -62,8 +73,10 @@ def analyze(src):
             "file",
             "-format_whitelist",
             "mov,matroska,webm,avi,flv,mpegts,mpeg",
+            *(["-ss", str(start)] if start else []),
             "-i",
             src,
+            *(["-t", str(length)] if length else []),
             "-ac",
             "1",
             "-ar",
@@ -78,9 +91,13 @@ def analyze(src):
             levels.append(
                 np.log1p(np.abs(np.frombuffer(chunk, dtype="<i2").astype(float)).mean())
             )
-            if rec.AcceptWaveform(chunk):
+            if speech and rec.AcceptWaveform(chunk):
                 words.extend(json.loads(rec.Result()).get("result", []))
-    words.extend(json.loads(rec.FinalResult()).get("result", []))
+    if speech:
+        words.extend(json.loads(rec.FinalResult()).get("result", []))
+    for word in words:
+        word["start"] += start
+        word["end"] += start
     return words, np.array(levels)
 
 
@@ -119,18 +136,29 @@ def rank(words, levels, duration, length, count):
             if len(chosen) == count:
                 break
     if count == 2 and len(chosen) < 2 and duration >= 2 * length:
-        first = next(c for c in sorted(candidates,key=lambda c:-c[0]) if c[1] >= length or c[1] <= duration-2*length)
-        other = max((c for c in candidates if abs(c[1]-first[1]) >= length),key=lambda c:c[0])
-        return [(c[1],c[2]) for c in (first,other)]
+        first = next(
+            c
+            for c in sorted(candidates, key=lambda c: -c[0])
+            if c[1] >= length or c[1] <= duration - 2 * length
+        )
+        other = max(
+            (c for c in candidates if abs(c[1] - first[1]) >= length),
+            key=lambda c: c[0],
+        )
+        return [(c[1], c[2]) for c in (first, other)]
     return chosen
 
 
-def process(folder, url, length, count, ratio, captions):
+def process(folder, url, length, count, ratio, captions, fast=False, recorded=False):
     job = jobs[folder.name]
     src = folder / "input"
     try:
+
+        def scan(path):
+            return analyze(path, speech=not fast)
+
         if url:
-            streams, duration, words, levels = resolve(url, job, src, analyze)
+            streams, duration, words, levels = resolve(url, job, src, scan)
         else:
             job["status"] = "Reading video"
             probe = json.loads(
@@ -151,17 +179,23 @@ def process(folder, url, length, count, ratio, captions):
                     ]
                 )
             )
-            duration = float(probe["format"]["duration"])
+            duration = float(probe["format"].get("duration", length if recorded else 0))
             if not 1 <= duration <= 7200 or not any(
                 x["codec_type"] == "video" for x in probe["streams"]
             ):
                 raise ValueError()
             job["status"] = "Finding highlights"
-            words, levels = analyze(src)
+            words, levels = ([], np.array([])) if recorded else scan(src)
         picks = rank(words, levels, duration, length, count)
+        if recorded:
+            picks = [(0, [])]
         clips = []
         for i, (s, segment) in enumerate(picks, 1):
             job["status"] = f"Rendering clip {i} of {len(picks)}"
+            if captions and not segment and (fast or recorded) and src.exists():
+                job["status"] = f"Captioning clip {i} of {len(picks)}"
+                segment, _ = analyze(src, start=s, length=length)
+                job["status"] = f"Rendering clip {i} of {len(picks)}"
             filters = {
                 "fullhd": "scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1",
                 "original": "scale=trunc(iw/2)*2:trunc(ih/2)*2",
@@ -217,8 +251,9 @@ def process(folder, url, length, count, ratio, captions):
                     "-c:v",
                     "libx264",
                     "-preset",
-                    "veryfast",
-                    "-threads", "2",
+                    "superfast" if fast else "veryfast",
+                    "-threads",
+                    "2",
                     "-pix_fmt",
                     "yuv420p",
                     "-c:a",
@@ -253,7 +288,7 @@ def process(folder, url, length, count, ratio, captions):
             elif "403" in detail:
                 message = "The server received HTTP 403 while requesting YouTube data. Use the transcript below to find highlights."
             elif "sign in" in detail or "private video" in detail:
-                message = "YouTube requires sign-in for this request. Bacchi can only import publicly accessible videos."
+                message = "YouTube asked this server to sign in. For authorized videos, record the selected section in your browser below or use a cloud file."
             elif "format is not available" in detail:
                 message = "YouTube did not offer a compatible direct video stream."
             elif isinstance(exc, subprocess.CalledProcessError):
@@ -300,8 +335,14 @@ def private_media(response):
 def login_page(failed=False):
     service = os.getenv("RENDER_SERVICE_ID")
     dashboard = f"https://dashboard.render.com/web/{service}/env" if service else None
-    html = render_template_string((root / "login.html").read_text(), failed=failed, dashboard=dashboard)
-    return html, 401 if failed else 200, {"Cache-Control":"no-store", "X-Frame-Options":"DENY"}
+    html = render_template_string(
+        (root / "login.html").read_text(), failed=failed, dashboard=dashboard
+    )
+    return (
+        html,
+        401 if failed else 200,
+        {"Cache-Control": "no-store", "X-Frame-Options": "DENY"},
+    )
 
 
 @app.post("/login")
@@ -309,7 +350,9 @@ def login():
     if request.content_length is None or request.content_length > 2048:
         abort(413)
     password = os.getenv("BACCHI_PASSWORD")
-    if password and not secrets.compare_digest(request.form.get("password","").encode(),password.encode()):
+    if password and not secrets.compare_digest(
+        request.form.get("password", "").encode(), password.encode()
+    ):
         return login_page(True)
     session["authenticated"] = True
     return redirect("/", code=303)
@@ -321,15 +364,21 @@ def protect():
     auth = request.authorization
     if request.endpoint == "login":
         return
-    if password and not session.get("authenticated") and not (
-        auth
-        and auth.type == "basic"
-        and auth.username == "bacchi"
-        and secrets.compare_digest((auth.password or "").encode(), password.encode())
+    if (
+        password
+        and not session.get("authenticated")
+        and not (
+            auth
+            and auth.type == "basic"
+            and auth.username == "bacchi"
+            and secrets.compare_digest(
+                (auth.password or "").encode(), password.encode()
+            )
+        )
     ):
         if request.endpoint == "home":
             return login_page()
-        return {"error":"Session expired. Refresh to sign in."}, 401
+        return {"error": "Session expired. Refresh to sign in."}, 401
     if request.method == "POST" and request.headers.get("X-Bacchi") != "1":
         abort(403)
 
@@ -423,7 +472,9 @@ def create():
     owner = session.setdefault("owner", secrets.token_hex(24))
     with queue_lock:
         if owner in active:
-            return {"error": "You already have a video processing. Wait for it to finish."}, 429
+            return {
+                "error": "You already have a video processing. Wait for it to finish."
+            }, 429
         if not slots.acquire(False):
             return {"error": "The free queue is full. Try again shortly."}, 429
         active.add(owner)
@@ -465,6 +516,8 @@ def enqueue(owner):
         count,
         ratio,
         request.form.get("captions") == "on",
+        request.form.get("fast") == "on",
+        bool(file and request.form.get("recorded") == "1"),
     )
     future.add_done_callback(lambda _: release_slot(owner))
     return {"id": key}

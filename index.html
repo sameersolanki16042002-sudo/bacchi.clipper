@@ -452,6 +452,14 @@
             </div>
             <input type="checkbox" checked name="captions"
           /></label>
+          <label class="switch"
+            ><div>
+              Fast scan<br /><small
+                >Without a transcript, rank by sound energy only</small
+              >
+            </div>
+            <input type="checkbox" name="fast" checked
+          /></label>
           <button id="go">
             <svg viewBox="0 0 24 24">
               <path
@@ -463,6 +471,45 @@
       </article>
     </form>
     <p role="status" id="notice"></p>
+    <details id="imports" style="margin: 20px 0">
+      <summary style="color: var(--v)">
+        Record a video tab or import a cloud file
+      </summary>
+      <article>
+        <h2>Record a section</h2>
+        <p>
+          Use only videos you own or have permission to record. In desktop
+          Chrome or Edge, open the video, pause at the highlight and select its
+          tab with audio. Play it after the countdown. Recording stops after the
+          selected clip length. Review before uploading.
+        </p>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0">
+          <button id="openYT">Open YouTube ↗</button
+          ><button id="captureTab">Choose tab</button
+          ><button id="stopTab" hidden>Stop</button>
+        </div>
+        <p id="tabMsg" role="status"></p>
+        <video id="review" controls hidden style="max-height: 260px"></video>
+        <div style="display: flex; gap: 10px">
+          <button id="useTab" hidden>Upload & export one MP4</button
+          ><button id="discardTab" hidden>Discard</button>
+        </div>
+        <hr style="border: 0; border-top: 1px solid #eee; margin: 24px 0" />
+        <h2>Import a cloud video</h2>
+        <p>
+          Use a direct HTTPS video link that allows browser access (CORS), up to
+          1 GB. This transfers the file through your browser. Drive preview
+          pages won’t work.
+        </p>
+        <input
+          type="url"
+          id="cloudUrl"
+          placeholder="https://…/video.mp4"
+          aria-label="Direct cloud video link"
+        /><button id="cloudBtn" style="margin-top: 12px">Load video</button>
+        <p role="status" id="cloudMsg"></p>
+      </article>
+    </details>
     <details id="fallback" style="margin-top: 18px">
       <summary style="color: var(--v)">
         Find highlights from a YouTube transcript
@@ -471,8 +518,8 @@
         <p>
           Keep the video link above. On YouTube, expand the description, choose
           Show transcript and copy the text with timestamps. This finds start
-          and end times using your clip length and count. It does not produce
-          MP4 files.
+          and end times. Open a timestamp, then use Choose tab above to record
+          that section.
         </p>
         <textarea
           id="scriptText"
@@ -490,8 +537,8 @@
     <footer>
       <h2>Recent clips</h2>
       <p>
-        Available for up to 24 hours in this browser session. You can return to this browser while processing
-        continues.
+        Available for up to 24 hours in this browser session. You can return to
+        this browser while processing continues.
       </p>
       <div id="results"><p>Your generated clips will appear here.</p></div>
     </footer>
@@ -581,6 +628,189 @@
         momentsList.textContent = err.message;
       }
     };
+    let recordingFile = null;
+    function clearRecording() {
+      if (recordingFile && file.files[0] === recordingFile) {
+        file.value = "";
+        file.onchange();
+      }
+      recordingFile = null;
+      if (review.src) URL.revokeObjectURL(review.src);
+      review.removeAttribute("src");
+      review.load();
+      review.hidden = discardTab.hidden = useTab.hidden = true;
+      tabMsg.textContent = "";
+    }
+    discardTab.onclick = clearRecording;
+    openYT.onclick = () => {
+      try {
+        const u = new URL(url.value.trim());
+        if (
+          u.protocol !== "https:" ||
+          ![
+            "youtube.com",
+            "www.youtube.com",
+            "m.youtube.com",
+            "youtu.be",
+          ].includes(u.hostname)
+        )
+          throw Error();
+        window.open(u.href, "_blank", "noopener,noreferrer");
+      } catch {
+        tabMsg.textContent = "Paste your HTTPS YouTube link above first.";
+      }
+    };
+    captureTab.onclick = async () => {
+      if (!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder) {
+        tabMsg.textContent = "Use desktop Chrome or Edge to share a tab.";
+        return;
+      }
+      const seconds = Number(editor.querySelector("[name=length]").value);
+      let stream,
+        timer,
+        clock,
+        rec,
+        stopped = false;
+      captureTab.disabled = true;
+      const close = () => {
+        clearTimeout(timer);
+        clearInterval(clock);
+        stream?.getTracks().forEach((t) => t.stop());
+        stopTab.hidden = true;
+        captureTab.disabled = false;
+      };
+      try {
+        stream = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: 30 },
+          audio: true,
+          selfBrowserSurface: "exclude",
+          systemAudio: "exclude",
+          surfaceSwitching: "exclude",
+        });
+        const track = stream.getVideoTracks()[0];
+        if (track.getSettings().displaySurface !== "browser")
+          throw Error("Select only a video tab, not a window or screen.");
+        if (!stream.getAudioTracks().length)
+          throw Error("Choose the video tab again and enable Share tab audio.");
+        clearRecording();
+        let chunks = [];
+        rec = new MediaRecorder(stream, {
+          mimeType: "video/webm;codecs=vp8,opus",
+          videoBitsPerSecond: 5000000,
+        });
+        rec.ondataavailable = (e) => {
+          if (e.data.size) chunks.push(e.data);
+        };
+        rec.onstop = () => {
+          close();
+          if (!chunks.length) {
+            tabMsg.textContent = "Nothing recorded.";
+            return;
+          }
+          recordingFile = new File(chunks, "highlight.webm", {
+            type: "video/webm",
+          });
+          review.src = URL.createObjectURL(recordingFile);
+          review.hidden = discardTab.hidden = useTab.hidden = false;
+          tabMsg.textContent =
+            "Preview this local recording. Only export sends it to Bacchi.";
+        };
+        const stop = () => {
+          stopped = true;
+          if (rec.state === "recording") rec.stop();
+          else {
+            close();
+            tabMsg.textContent = "Cancelled.";
+          }
+        };
+        track.onended = stop;
+        stopTab.onclick = stop;
+        stopTab.hidden = false;
+        for (let n = 3; n > 0; n--) {
+          if (stopped) return;
+          tabMsg.textContent = "Recording starts in " + n + "…";
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+        if (stopped) return;
+        rec.start(1000);
+        const end = Date.now() + seconds * 1000;
+        const tick = () =>
+          (tabMsg.textContent =
+            "Recording tab with audio · " +
+            Math.max(0, Math.ceil((end - Date.now()) / 1000)) +
+            "s left");
+        tick();
+        clock = setInterval(tick, 500);
+        timer = setTimeout(stop, seconds * 1000);
+      } catch (e) {
+        close();
+        tabMsg.textContent =
+          e.name === "NotAllowedError"
+            ? "Tab sharing cancelled or unavailable."
+            : e.message;
+      }
+    };
+    function selectFile(f) {
+      const transfer = new DataTransfer();
+      transfer.items.add(f);
+      mode(false);
+      file.files = transfer.files;
+      file.onchange();
+    }
+    useTab.onclick = () => {
+      if (!recordingFile || (go.disabled && !offline)) return;
+      selectFile(recordingFile);
+      editor.requestSubmit();
+    };
+    cloudBtn.onclick = async () => {
+      cloudBtn.disabled = true;
+      try {
+        const u = new URL(cloudUrl.value);
+        if (u.protocol !== "https:" || u.username || u.password)
+          throw Error("Use an HTTPS video link.");
+        cloudMsg.textContent = "Loading video…";
+        const res = await fetch(u, {
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
+        });
+        if (
+          !res.ok ||
+          !/^(video\/|application\/octet-stream)/i.test(
+            res.headers.get("content-type") || "",
+          )
+        )
+          throw Error("Use a direct video file, not a preview page.");
+        const reader = res.body.getReader(),
+          chunks = [];
+        let total = 0;
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          total += value.length;
+          if (total > 1024 ** 3) {
+            await reader.cancel();
+            throw Error("File exceeds 1 GB.");
+          }
+          chunks.push(value);
+          cloudMsg.textContent = "Loaded " + Math.ceil(total / 1048576) + " MB";
+        }
+        selectFile(
+          new File(chunks, "cloud-video.mp4", {
+            type: res.headers.get("content-type"),
+          }),
+        );
+        cloudUrl.value = "";
+        cloudMsg.textContent =
+          "Ready. Choose settings and click Generate clips.";
+      } catch (e) {
+        cloudMsg.textContent =
+          e instanceof TypeError
+            ? "Check the link and the host’s browser access settings."
+            : e.message;
+      } finally {
+        cloudBtn.disabled = false;
+      }
+    };
     mode(true);
     fetch("/youtube-status", { cache: "no-store" })
       .then((r) => r.json())
@@ -637,10 +867,19 @@
       go.disabled = true;
       action.textContent = file.disabled ? "Checking link…" : "Sending video…";
       try {
+        const payload = new FormData(editor);
+        if (
+          recordingFile &&
+          !file.disabled &&
+          file.files[0] === recordingFile
+        ) {
+          payload.set("recorded", "1");
+          payload.set("count", "1");
+        }
         let res = await fetch("/jobs", {
           method: "POST",
           headers: { "X-Bacchi": "1" },
-          body: new FormData(editor),
+          body: payload,
         });
         if (res.status === 413) throw Error("Choose a file under 1 GB.");
         let job = await res.json();
@@ -665,6 +904,7 @@
             localStorage.removeItem("activeBacchi");
           if (state.transcript) {
             fallback.hidden = false;
+            imports.open = true;
             fallback.open = true;
           }
           if (state.error) throw Error(state.error);

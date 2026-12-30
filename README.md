@@ -45,3 +45,9 @@ The Blueprint uses one free web instance with a generated password. Free instanc
 For an end-to-end test, set BACCHI_PASSWORD privately in the test environment and run
 `python verify_export.py https://YOUR-SERVICE.onrender.com 'AUTHORIZED_YOUTUBE_URL'`.
 The test requests one 15-second export and decodes the result with FFmpeg. A small local video path instead of the URL tests uploading only. The server retains the test clip under the same policy as other exports.
+
+## Browser imports and fast scanning
+
+If YouTube requires server sign-in, open an authorized video in desktop Chrome or Edge. Use the transcript panel to find a highlight or choose the start yourself. Pause at that time, choose the video tab with tab audio, then play after the countdown. The browser records the entire selected tab in real time, including visible overlays and ads. Use only content you have permission to record. Review locally before exporting. Each recording exports one clip. A direct HTTPS cloud file that permits cross-origin reads can also be loaded into the browser for processing.
+
+Fast scan keeps transcript ranking when YouTube captions are available. Otherwise it ranks one-second audio levels and transcribes only selected clips when captions are enabled. Turn it off to analyze speech across the full source. Fast encoding may increase file sizes. No browser credentials are sent to YouTube by the server.
